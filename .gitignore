@@ -1,0 +1,50 @@
+# Build and test artifacts
+bin/
+obj/
+*.dll
+*.exe
+*.pdb
+.vs/
+.vscode/
+
+# Environment configuration
+.env
+.env.local
+appsettings.Development.json
+appsettings.Production.json
+
+# User-specific files
+*.user
+*.userprefs
+*.suo
+*.sln.iml
+
+# IDE
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Runtime
+launchSettings.json
+
+# Test Results
+TestResults/
+*.trx
+
+# Package Manager
+.nuget/
+packages/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Docker
+.docker/
+
+# Temporary files
+tmp/
+temp/

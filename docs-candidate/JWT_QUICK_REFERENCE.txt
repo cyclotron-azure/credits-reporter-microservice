@@ -1,0 +1,236 @@
+╔════════════════════════════════════════════════════════════════════════════╗
+║                   LOCAL JWT QUICK REFERENCE CARD                            ║
+╚════════════════════════════════════════════════════════════════════════════╝
+
+SETUP (5 MINUTES)
+═══════════════════════════════════════════════════════════════════════════════
+
+1. Generate Secret Key:
+   $ openssl rand -base64 32
+   
+2. Copy .env Template:
+   $ cd /home/kdcllc/Downloads/interview-2/Credits.Reporter
+   $ cp .env.example .env
+   
+3. Edit .env - Add Secret Key:
+   JWT_SECRET_KEY=<paste-generated-key>
+   
+4. Start Service:
+   $ dotnet run --project src/Api/
+
+5. Test (New Terminal):
+   $ curl http://localhost:8080/api/v1/health
+
+GENERATE TOKEN
+═══════════════════════════════════════════════════════════════════════════════
+
+$ curl -X POST http://localhost:8080/api/v1/auth/token \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tenantId": "tenant-123",
+    "subject": "user-456"
+  }'
+
+Response:
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+}
+
+USE TOKEN IN API CALLS
+═══════════════════════════════════════════════════════════════════════════════
+
+Save token to variable:
+$ TOKEN=$(curl -s -X POST http://localhost:8080/api/v1/auth/token \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"tenant-123"}' | jq -r '.token')
+
+Create transaction:
+$ curl -X POST http://localhost:8080/api/v1/transactions \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tenantId": "tenant-123",
+    "credits": 100,
+    "operation": "API_CALL"
+  }'
+
+Get daily report:
+$ curl -X GET "http://localhost:8080/api/v1/reports/daily?tenantId=tenant-123&date=2024-12-04" \
+  -H "Authorization: Bearer $TOKEN"
+
+ENVIRONMENT VARIABLES
+═══════════════════════════════════════════════════════════════════════════════
+
+REQUIRED:
+  JWT_SECRET_KEY              Min 32 chars, use: openssl rand -base64 32
+
+OPTIONAL (defaults shown):
+  JWT_ISSUER=credits-reporter-local
+  JWT_AUDIENCE=credits-reporter-api
+  JWT_EXPIRATION_MINUTES=60
+
+Example .env:
+───────────────────────────────────────────────────────────────────────────────
+COSMOS_CONNECTION_STRING=AccountEndpoint=https://localhost:8081/;AccountKey=...
+COSMOS_DATABASE_NAME=creditsdb
+COSMOS_CONTAINER_NAME=transactions
+
+JWT_SECRET_KEY=<your-generated-key-here>
+JWT_ISSUER=credits-reporter-local
+JWT_AUDIENCE=credits-reporter-api
+JWT_EXPIRATION_MINUTES=60
+
+ASPNETCORE_ENVIRONMENT=Development
+ASPNETCORE_HTTP_PORT=8080
+───────────────────────────────────────────────────────────────────────────────
+
+TOKEN STRUCTURE
+═══════════════════════════════════════════════════════════════════════════════
+
+Header:
+{
+  "alg": "HS256",
+  "typ": "JWT"
+}
+
+Payload:
+{
+  "nameid": "user-456",
+  "sub": "user-456",
+  "tenant_id": "tenant-123",
+  "iss": "credits-reporter-local",
+  "aud": "credits-reporter-api",
+  "exp": 1733341845,
+  "iat": 1733338245
+}
+
+Signature: HMAC SHA256(base64(header) + "." + base64(payload), secret_key)
+
+ENDPOINTS
+═══════════════════════════════════════════════════════════════════════════════
+
+PUBLIC (No Auth Required):
+  GET    /api/v1/health
+    └─ Health check
+
+  POST   /api/v1/auth/token
+    ├─ Generates JWT token
+    ├─ Request: {"tenantId": "...", "subject": "..."}
+    └─ Response: {"token": "..."}
+
+PROTECTED (Requires Bearer Token):
+  POST   /api/v1/transactions
+    ├─ Create usage transaction
+    └─ Header: Authorization: Bearer <token>
+
+  GET    /api/v1/reports/daily
+    ├─ Query: tenantId=X&date=YYYY-MM-DD
+    └─ Header: Authorization: Bearer <token>
+
+DOCKER
+═══════════════════════════════════════════════════════════════════════════════
+
+Start services:
+$ cd deploy/docker
+$ docker-compose up -d
+
+Check logs:
+$ docker-compose logs -f api
+
+Stop services:
+$ docker-compose down
+
+API is on http://localhost:8080 (same endpoints as local)
+
+TROUBLESHOOTING
+═══════════════════════════════════════════════════════════════════════════════
+
+❌ "401 Unauthorized":
+   1. Check token isn't expired (default 60 min)
+   2. Verify Authorization header: "Bearer <token>"
+   3. Ensure token from same service instance
+   4. Check JWT_SECRET_KEY matches in .env
+
+❌ "Invalid issuer/audience":
+   1. Check JWT_ISSUER matches in .env
+   2. Check JWT_AUDIENCE matches in .env
+   3. Default is credits-reporter-local / credits-reporter-api
+
+❌ "Secret key too short":
+   1. Generate with: openssl rand -base64 32
+   2. Paste full output (should be ~44 characters)
+   3. Min 32 characters required for HS256
+
+❌ Can't connect to Cosmos DB:
+   1. Check COSMOS_CONNECTION_STRING in .env
+   2. For emulator: https://localhost:8081/
+   3. Verify accountkey is correct
+
+TESTING SCRIPT
+═══════════════════════════════════════════════════════════════════════════════
+
+#!/bin/bash
+
+API_URL="http://localhost:8080"
+TENANT_ID="test-tenant"
+
+echo "1. Health check..."
+curl -s "$API_URL/api/v1/health" | jq .
+
+echo -e "\n2. Generate token..."
+TOKEN=$(curl -s -X POST "$API_URL/api/v1/auth/token" \
+  -H "Content-Type: application/json" \
+  -d "{\"tenantId\":\"$TENANT_ID\"}" | jq -r '.token')
+
+echo "Token: $TOKEN"
+
+echo -e "\n3. Create transaction..."
+curl -s -X POST "$API_URL/api/v1/transactions" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tenantId": "'$TENANT_ID'",
+    "credits": 100,
+    "operation": "TEST"
+  }' | jq .
+
+echo -e "\n4. Get daily report..."
+curl -s -X GET "$API_URL/api/v1/reports/daily?tenantId=$TENANT_ID&date=$(date +%Y-%m-%d)" \
+  -H "Authorization: Bearer $TOKEN" | jq .
+
+PRODUCTION TIPS
+═══════════════════════════════════════════════════════════════════════════════
+
+🔐 Security:
+  • Store JWT_SECRET_KEY in Azure Key Vault
+  • Never commit .env to git (already in .gitignore)
+  • Use HTTPS in production
+  • Rotate secret keys periodically
+
+📊 Monitoring:
+  • Logs include token generation attempts
+  • Monitor failed validations in Application Insights
+  • Track token expiration issues
+  • Set up alerts for authentication failures
+
+🔄 Multi-instance:
+  • All instances must use SAME JWT_SECRET_KEY
+  • Share key via Key Vault or secure configuration
+  • Don't regenerate key per instance
+
+↔️ Service-to-Service:
+  • For multiple services: use RS256 (asymmetric) instead
+  • Public key validation, private key only with issuer
+  • See docs/LOCAL_AUTH_GUIDE.md for details
+
+FURTHER READING
+═══════════════════════════════════════════════════════════════════════════════
+
+📖 docs/LOCAL_AUTH_GUIDE.md         Full authentication guide
+📖 README.md                         API and setup documentation
+📖 MIGRATION_SUMMARY.md              Migration details from Auth0
+📖 .env.example                      Configuration template
+
+═══════════════════════════════════════════════════════════════════════════════
+Ready to use! Start with: dotnet run --project src/Api/
+═══════════════════════════════════════════════════════════════════════════════
